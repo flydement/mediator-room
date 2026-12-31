@@ -24,6 +24,22 @@ const SUBSIDY = { 1: 200, 2: 400, 3: 800 } as const;
 const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n));
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
+/** 记下当事人的反应：分数、情绪变化、信任变化。界面据此换表情、放特效。 */
+function mark(c: CaseState, who: 0 | 1, score: number, e0: number, t0: number, line?: string) {
+  const r = c.react ?? [null, null];
+  const n = Math.max(r[0]?.n ?? 0, r[1]?.n ?? 0) + 1;
+  r[who] = { n, score, de: c.emotion[who] - e0, dt: c.trust[who] - t0, line };
+  c.react = r;
+}
+const REACT_LINES: Record<number, string[]> = {
+  2: ['……嗯。你这么说，我心里好受点。', '这话说到我心坎上了。', '行，我听你的。'],
+  1: ['行吧，你接着说。', '……也有点道理。', '那你说说看。'],
+  0: ['……', '哼。', '再说吧。'],
+  [-1]: ['你这话我不爱听。', '说得轻巧。', '这跟我有什么关系？'],
+  [-2]: ['你这是向着谁说话呢！', '我不谈了！', '你根本不懂！'],
+};
+export const reactLine = (score: number, n: number) => { const l = REACT_LINES[Math.max(-2, Math.min(2, score))]; return l[n % l.length]; };
+
 /** mulberry32：存进存档，读档后结果一样，不能靠读档刷运气。 */
 export function rand(g: Game): number {
   let t = (g.seed = (g.seed + 0x6d2b79f5) | 0);
@@ -178,11 +194,13 @@ export function talk(g0: Game, id: string, who: 0 | 1, s: Strategy): Game {
   if (s === 'empathy' && g.staff.he) score += 1;
   score = Math.max(-2, Math.min(2, score));
   c.points -= 1; c.engaged = true;
+  const e0 = c.emotion[who], t0 = c.trust[who];
   c.emotion[who] = clamp(c.emotion[who] - score * 10);
   c.trust[who] = clamp(c.trust[who] + score * 10 + 5);
   let extra = '';
   if (c.trust[who] >= 40 && !c.clues.includes(`s${who}`)) { c.clues.push(`s${who}`); extra = `${p.name}说出了心里话：${p.secret}。`; }
   const mood = score >= 2 ? '听进去了' : score === 1 ? '有些松动' : score === 0 ? '没什么反应' : score === -1 ? '有点不高兴' : '被激怒了';
+  mark(c, who, score, e0, t0, extra ? `其实……${p.secret}。` : reactLine(score, g.day + c.points));
   say(g, `对${p.name}用「${STRATEGY[s].name}」：${mood}。${extra}`);
   useSlot(g);
   return g;
@@ -190,7 +208,8 @@ export function talk(g0: Game, id: string, who: 0 | 1, s: Strategy): Game {
 
 export function cool(g0: Game, id: string, who: 0 | 1): Game {
   const g = clone(g0); const c = g.cases.find(x => x.id === id)!;
-  c.emotion[who] = clamp(c.emotion[who] - 25); c.engaged = true;
+  const e0 = c.emotion[who]; c.emotion[who] = clamp(c.emotion[who] - 25); c.engaged = true;
+  mark(c, who, 1, e0, c.trust[who], '（喝了口水，长出一口气）');
   say(g, `请${CASE_MAP[id].parties[who].name}坐下来喝杯水，冷静了一会儿。`);
   useSlot(g);
   return g;
@@ -200,7 +219,9 @@ export function keyPerson(g0: Game, id: string, who: 0 | 1): Game {
   const g = clone(g0); const c = g.cases.find(x => x.id === id)!;
   if (g.credits <= 0) return g;
   g.credits -= 1; c.engaged = true;
+  const e0 = c.emotion[who], t0 = c.trust[who];
   c.emotion[who] = clamp(c.emotion[who] - 15); c.trust[who] = clamp(c.trust[who] + 12);
+  mark(c, who, 1, e0, t0, `既然${CASE_MAP[id].keyPerson}都开口了……`);
   say(g, `请来${CASE_MAP[id].keyPerson}劝${CASE_MAP[id].parties[who].name}，效果不错（关系点 −1）。`);
   useSlot(g);
   return g;
@@ -239,7 +260,7 @@ const TRAPS = ['“这点事，至于吗？”', '“你先别激动！听我说
 const FACE: Record<Personality, number> = { 强势型: 2, 算计型: -1, 委屈型: 0, 固执型: 0, 冲动型: 0, 和事佬: 2 };
 const shuffle = <T,>(g: Game, a: T[]) => a.map(v => [rand(g), v] as const).sort((x, y) => x[0] - y[0]).map(x => x[1]);
 
-function meetRound(g: Game, c: CaseState, round: number, mood: number, history: string[]): Meeting {
+function meetRound(g: Game, c: CaseState, round: number, mood: number, history: Meeting["history"]): Meeting {
   const d = CASE_MAP[c.id];
   const who: 0 | 1 = round === 0 ? 0 : round === 1 ? 1 : (c.emotion[0] >= c.emotion[1] ? 0 : 1);
   const p = d.parties[who];
@@ -258,7 +279,9 @@ export function startMeeting(g0: Game, id: string): Game {
   c.engaged = true;
   if (Math.max(...c.emotion) > 80) {
     const who = c.emotion[0] > c.emotion[1] ? 0 : 1;
+    const e0 = c.emotion[who];
     c.emotion = c.emotion.map(e => clamp(e + 5)) as [number, number];
+    mark(c, who, -2, e0, c.trust[who], '（拍桌子）我不跟他坐一张桌子！');
     say(g, `${d.parties[who].name}情绪太激动，一进门就拍桌子走了。先降温再约。`);
     useSlot(g); return g;
   }
@@ -280,12 +303,14 @@ export function reply(g0: Game, id: string, key: ReplyKey): Game {
   }
   if (key === 'empathy' && g.staff.he) score += 1;
   score = Math.max(-2, Math.min(2, score));
+  const e0 = c.emotion[m.who], t0 = c.trust[m.who];
   c.emotion[m.who] = clamp(c.emotion[m.who] - score * 8 + (key === 'trap' ? 20 : 0), 0, 100);
   c.trust[m.who] = clamp(c.trust[m.who] + score * 5);
   if (key === 'empathy' && d.parties[other].p === '强势型') c.emotion[other] = clamp(c.emotion[other] + 6); // 被认为偏袒
   const text = key === 'trap' ? trapText(m) : REPLY[key];
-  const react = score >= 2 ? '点了点头' : score === 1 ? '语气缓了些' : score === 0 ? '没吭声' : score === -1 ? '皱起眉头' : '一下子火了';
-  const history = [...m.history, `${p.name}：${m.line}`, `你：${text}`, `（${p.name}${react}）`];
+  const rl = reactLine(score, m.round + g.day);
+  mark(c, m.who, score, e0, t0, rl);
+  const history = [...m.history, { who: m.who, text: m.line }, { who: 'me' as const, text }, { who: m.who, text: rl }];
   if (c.emotion[m.who] >= 100) {
     c.emotion[m.who] = 90; c.meet = undefined; g.rep = Math.max(0, g.rep - 2);
     say(g, `面对面时${p.name}摔门走了（口碑 −2）。一句话能点燃一间屋，下次先降温。`);
@@ -307,7 +332,7 @@ function doSign(g: Game, c: CaseState, bonus: number): Game {
   const d = CASE_MAP[c.id]; const a = assess(c, bonus);
   const refuse = [0, 1].filter(i => a.sat[i] < a.need[i]);
   if (refuse.length) {
-    refuse.forEach(i => { c.emotion[i] = clamp(c.emotion[i] + 10); });
+    refuse.forEach(i => { const e0 = c.emotion[i]; c.emotion[i] = clamp(c.emotion[i] + 10); mark(c, i as 0 | 1, -1, e0, c.trust[i], '这个方案，我不签。'); });
     const names = refuse.map(i => d.parties[i as 0 | 1].name).join('、');
     const hint = refuse.map(i => `${d.parties[i as 0 | 1].name}的底线：${d.parties[i as 0 | 1].bottom}`).join('；');
     say(g, `${names}不肯签。${hint}。`);
@@ -480,9 +505,11 @@ export function askChen(g0: Game, id: string, who: 0 | 1): Game {
   if (g.chenWeek.week !== week(g.day)) g.chenWeek = { week: week(g.day), n: 0 };
   g.chenWeek.n += 1; g.funds -= CHEN_FEE; c.engaged = true;
   const strong = p.p === '强势型' || p.p === '固执型';
+  const e0 = c.emotion[who], t0 = c.trust[who];
   c.emotion[who] = clamp(c.emotion[who] - 20); c.trust[who] = clamp(c.trust[who] + (strong ? 30 : 20));
   let extra = '';
   if (c.trust[who] >= 40 && !c.clues.includes(`s${who}`)) { c.clues.push(`s${who}`); extra = `${p.name}私下对陈伯说了实话：${p.secret}。`; }
+  mark(c, who, 2, e0, t0, extra ? `陈伯，跟您说实话……${p.secret}。` : '陈伯您都来了，我还能说啥。');
   say(g, `请陈伯出面劝${p.name}（¥${CHEN_FEE}）。${strong ? '老街坊的面子，他得给。' : '他听进去了。'}${extra}`);
   useSlot(g);
   return g;

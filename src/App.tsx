@@ -1,7 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CASE_MAP } from './cases';
 import * as E from './engine';
 import type { CaseState, Game, Strategy } from './types';
+import { MeetingStage, PartyFigure, Seal } from './Stage';
+import { Portrait, expressionOf, lookOf } from './Portrait';
+import { isMuted, play, setMuted, type Sfx } from './sfx';
+
+/** 按日志内容配音效。 */
+const SOUND: [RegExp, Sfx][] = [[/摔门|拍桌子|火了|越闹越大/, 'slam'], [/签了字|司法确认/, 'stamp'], [/调解成功|锦旗|转给/, 'ding'], [/新案件/, 'page'], [/冷静|叹/, 'sigh']];
 
 const stars = (n: number) => '★'.repeat(n);
 const bar = (v: number, color: string) => (
@@ -28,6 +34,19 @@ export default function App() {
     return () => clearInterval(t);
   }, [speed, busy]);
   const k = E.kpi(g);
+  const [mute, setMute] = useState(isMuted());
+  const [toast, setToast] = useState<{ n: number; text: string } | null>(null);
+  const last = g.log[0];
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (!last) return;
+    const s = SOUND.find(([re]) => re.test(last)); if (s) play(s[1]);
+    const text = last.replace(/^\[[^\]]*\]\s*/, '');
+    setToast(t => ({ n: (t?.n ?? 0) + 1, text }));
+    const id = setTimeout(() => setToast(null), 2800);
+    return () => clearTimeout(id);
+  }, [last]);
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const restart = () => { E.clearSave(); setSpeed(0); setG(E.closeTutorial(E.startGame(E.newGame()))); };
 
@@ -50,6 +69,7 @@ export default function App() {
           <span className="speed" role="group" aria-label="时间速度">
             {[0, 1, 2, 4].map(v => <button key={v} className={speed === v ? 'on' : ''} onClick={() => setSpeed(v)}>{v ? `${v}x` : '⏸'}</button>)}
           </span>
+          <button className="ghost" aria-label={mute ? '打开声音' : '关闭声音'} onClick={() => { setMuted(!mute); setMute(!mute); }}>{mute ? '🔇' : '🔊'}</button>
           <button onClick={() => upd(E.skipSlot)}>歇一个时段</button>
           <button onClick={() => upd(E.skipDay)}>收工到明天</button>
           <button className="ghost" onClick={() => { if (confirm('重新开始？存档会被覆盖。')) restart(); }}>重开</button>
@@ -69,8 +89,11 @@ export default function App() {
                   const d = CASE_MAP[c.id];
                   const left = c.deadlineDay - g.day;
                   return (
-                    <div key={c.id} className={`note ${g.selected === c.id ? 'on' : ''} ${c.result ?? ''}`} onClick={() => upd(x => E.selectCase(x, c.id))}>
-                      <b>{d.title}</b>
+                    <div key={c.id} className={`note ${g.selected === c.id ? 'on' : ''} ${c.result ?? ''}`} onClick={() => { play('page'); upd(x => E.selectCase(x, c.id)); }}>
+                      <span className="note-faces">
+                        {d.parties.map((p, i) => <Portrait key={i} look={lookOf(p)} expr={expressionOf(c.emotion[i], p.p)} size={30} />)}
+                        <b>{d.title}</b>
+                      </span>
                       <small>{d.type} {stars(d.diff)}{!c.closed && !c.signed ? ` · 剩 ${Math.max(0, left)} 天` : ''}{c.signed && !c.closed ? ` · ${g.day >= c.signed.dueDay ? '可回访' : `第 ${c.signed.dueDay} 天回访`}` : ''}{c.result === 'ok' ? ' · 成功' : c.result === 'transfer' ? ' · 已转办' : c.result ? ' · 未成' : ''}</small>
                     </div>
                   );
@@ -114,6 +137,7 @@ export default function App() {
         </aside>
       </main>
 
+      {toast && <div className="toast" key={toast.n} role="status">{toast.text}</div>}
       {g.event && (
         <div className="modal"><div className="card">
           <h2>{g.event.title}</h2><p>{g.event.text}</p>
@@ -166,7 +190,7 @@ function CaseView({ g, c, upd }: { g: Game; c: CaseState; upd: (fn: (g: Game) =>
   const att = E.attitudes(c);
 
   return (
-    <div className="case">
+    <div className={`case ${c.meet ? "in-meet" : ""}`}>
       <h2>{d.id} {d.title} <small>{d.type} {stars(d.diff)}</small></h2>
       <p>{d.intro}</p>
       {hint && <p className="hint">💡 {hint}</p>}
@@ -185,28 +209,20 @@ function CaseView({ g, c, upd }: { g: Game; c: CaseState; upd: (fn: (g: Game) =>
           <div className="parties">
             {d.parties.map((p, i) => (
               <div className="party" key={i}>
-                <b>{p.name}</b> <small>{p.age} 岁 · {p.role} · {p.p}</small>
+                <PartyFigure c={c} i={i as 0 | 1} size={96} />
+                <div className="party-info">
+                <small>{p.age} 岁 · {p.role} · {p.p}</small>
                 <div className="row">情绪 {bar(c.emotion[i], c.emotion[i] > 80 ? '#c0392b' : c.emotion[i] > 60 ? '#e67e22' : '#6b9b5a')} {c.emotion[i]}</div>
                 <div className="row">信任 {bar(c.trust[i], '#4a7fb5')} {c.trust[i]}</div>
                 <div>诉求：{p.claim}</div>
                 <div className="muted">{E.PERSONA_TIP[p.p]}</div>
                 {c.clues.includes(`s${i}`) && <div className="secret">隐情：{p.secret}</div>}
+                </div>
               </div>
             ))}
           </div>
 
-          {c.meet && (
-            <div className="meet">
-              <h3>面对面 · 第 {c.meet.round + 1}/3 回合</h3>
-              {c.meet.history.map((h, i) => <p key={i} className={h.startsWith('你') ? 'me' : h.startsWith('（') ? 'react' : ''}>{h}</p>)}
-              <p className="speaker"><b>{d.parties[c.meet.who].name}</b>（{d.parties[c.meet.who].p}，情绪 {c.emotion[c.meet.who]}）：{c.meet.line}</p>
-              <div className="replies">
-                {c.meet.opts.map(k => (
-                  <button key={k} onClick={() => upd(x => E.reply(x, c.id, k))}>{k === 'trap' ? E.trapText(c.meet!) : E.REPLY[k]}</button>
-                ))}
-              </div>
-            </div>
-          )}
+          {c.meet && <MeetingStage g={g} c={c} upd={upd} />}
 
           <div className="tabs">
             {([['info', '走访取证'], ['talk', '背对背沟通'], ['plan', '面对面 · 协议']] as const).map(([k, n]) => (
@@ -298,6 +314,10 @@ function CaseView({ g, c, upd }: { g: Game; c: CaseState; upd: (fn: (g: Game) =>
           
         </>
       )}
+      {c.signed && !c.closed && <Seal text="已签协议" />}
+      {c.closed && c.result === 'ok' && <Seal text="调解成功" />}
+      {c.closed && c.result === 'transfer' && <Seal text="依法转办" color="#2f6b6b" />}
+      {c.closed && (c.result === 'fail' || c.result === 'timeout') && <Seal text="未能调成" color="#777" />}
       {c.closed && <p className="done">本案已结：{({ ok: '调解成功', timeout: '超期放弃', fail: '未能调成', transfer: '已正确转办' } as const)[c.result ?? 'fail']}。</p>}
     </div>
   );

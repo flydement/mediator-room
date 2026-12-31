@@ -19,6 +19,8 @@ export interface CaseState {
   clues: string[]; emotion: [number, number]; trust: [number, number];
   points: number; picks: (number | null)[]; engaged: boolean;
   meet?: Meeting;
+  /** 每位当事人最近一次反应，用于表情与特效 */
+  react?: [Reaction | null, Reaction | null];
   signed?: { day: number; dueDay: number; clarity: number; feasibility: number; fairness: number; margin: number; reneged?: boolean; confirmed?: boolean };
   result?: 'ok' | 'fail' | 'timeout' | 'transfer';
   /** 结案原因，用于年终复盘 */
@@ -37,5 +39,6 @@ export interface Game {
   event: GameEvent | null; over: string | null; selected: string | null; eventsDone: string[];
 }
 
+export interface Reaction { n: number; score: number; de: number; dt: number; line?: string }
 export type ReplyKey = 'empathy' | 'reason' | 'account' | 'face' | 'trap';
-export interface Meeting { round: number; who: 0 | 1; line: string; opts: ReplyKey[]; mood: number; history: string[] }
+export interface Meeting { round: number; who: 0 | 1; line: string; opts: ReplyKey[]; mood: number; history: { who: 0 | 1 | 'me'; text: string }[] }

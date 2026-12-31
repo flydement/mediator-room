@@ -62,6 +62,18 @@ describe('流程', () => {
     expect(get(g, 'C01').signed).toBeTruthy();
   });
 
+  it('沟通后记下反应：分数、情绪变化和一句台词，供表情与飘字使用', () => {
+    let g = E.accept(fresh(), 'C01');
+    g = E.talk(g, 'C01', 0, 'reason'); // 张阿姨是委屈型，讲理会激怒她
+    const r = get(g, 'C01').react![0]!;
+    expect(r.score).toBeLessThan(0);
+    expect(r.de).toBeGreaterThan(0);
+    expect(r.line).toBeTruthy();
+    g = E.talk(g, 'C01', 0, 'empathy');
+    expect(get(g, 'C01').react![0]!.n).toBeGreaterThan(r.n);
+    expect(get(g, 'C01').react![0]!.de).toBeLessThan(0);
+  });
+
   it('情绪过高时面对面被打断', () => {
     let g = E.accept(fresh(), 'C01');
     get(g, 'C01').emotion = [90, 40];
