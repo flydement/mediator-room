@@ -27,8 +27,8 @@ h2 { font-size: 16px; margin: 6px 0; } h3 { font-size: 13px; margin: 8px 0 4px; 
 .tabs { margin: 10px 0 6px; } .clue { margin: 4px 0; } .clue span { margin-left: 8px; color: #5a4a30; }
 .talkrow, .slot { margin: 8px 0; } .opts { display: flex; flex-wrap: wrap; }
 .scores { margin: 10px 0; color: #5a4a30; } .warn { color: #c0392b; } .done { font-weight: 600; }
-.modal { position: fixed; inset: 0; background: #0007; display: flex; align-items: center; justify-content: center; }
-.card { background: var(--paper); padding: 20px 26px; border-radius: 10px; max-width: 480px; }
+.modal { position: fixed; inset: 0; z-index: 30; background: #0007; display: flex; align-items: center; justify-content: center; }
+.card { background: var(--paper); padding: 20px 26px; border-radius: 10px; max-width: 480px; max-height: 92vh; overflow-y: auto; }
 .card button { display: block; margin: 8px 0; }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; height: auto; } .parties { grid-template-columns: 1fr; } }
 
@@ -54,7 +54,10 @@ h2 { font-size: 16px; margin: 6px 0; } h3 { font-size: 13px; margin: 8px 0 4px; 
 td.warn { color: #c0392b; font-weight: 600; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (max-width: 900px) {
-  header { position: sticky; top: 0; z-index: 5; }
+  header { position: sticky; top: 0; z-index: 5; gap: 4px 12px; padding: 6px 10px; }
+  header h1 { font-size: 16px; }
+  .hud { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; }
+  .hud-btn button { padding: 3px 8px; font-size: 13px; margin: 2px; }
   .logbox { max-height: 40vh; }
   .replies button, .opts button { width: 100%; text-align: left; }
 }
