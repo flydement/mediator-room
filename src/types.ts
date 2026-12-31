@@ -1,0 +1,34 @@
+export type Personality = '强势型' | '算计型' | '委屈型' | '固执型' | '冲动型' | '和事佬';
+export type Strategy = 'reason' | 'empathy' | 'account';
+
+export interface PartyDef {
+  name: string; age: number; role: string; p: Personality;
+  claim: string; bottom: string; secret: string; emotion: number;
+}
+export interface Clue { id: string; kind: '现场' | '走访' | '查证'; label: string; text: string; core?: boolean }
+export interface Opt { t: string; a: number; b: number; c: 0 | 1; lock?: string }
+export interface Slot { name: string; opts: Opt[] }
+export interface CaseDef {
+  id: string; title: string; type: string; diff: 1 | 2 | 3; deadline: number;
+  intro: string; parties: [PartyDef, PartyDef]; clues: Clue[]; slots: Slot[]; keyPerson: string;
+  /** 不属于调解范围：应转办的部门与理由 */
+  transfer?: { to: string; why: string };
+}
+export interface CaseState {
+  id: string; opened: boolean; closed: boolean; deadlineDay: number;
+  clues: string[]; emotion: [number, number]; trust: [number, number];
+  points: number; picks: (number | null)[]; engaged: boolean;
+  meet?: Meeting;
+  signed?: { day: number; dueDay: number; clarity: number; feasibility: number; fairness: number; margin: number; reneged?: boolean; confirmed?: boolean };
+  result?: 'ok' | 'fail' | 'timeout' | 'transfer';
+}
+export interface GameEvent { id: string; title: string; text: string; choices: { label: string; effect: string }[] }
+export interface Game {
+  day: number; slot: number; funds: number; rep: number; credits: number;
+  cases: CaseState[]; log: string[]; staff: { zhou: boolean; he: boolean };
+  stats: { accepted: number; ok: number; fail: number; perfOk: number; perfAll: number; ignored: number };
+  event: GameEvent | null; over: string | null; selected: string | null; eventsDone: string[];
+}
+
+export type ReplyKey = 'empathy' | 'reason' | 'account' | 'face' | 'trap';
+export interface Meeting { round: number; who: 0 | 1; line: string; opts: ReplyKey[]; mood: number; history: string[] }
