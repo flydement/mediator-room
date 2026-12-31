@@ -3,7 +3,8 @@ import { CASE_MAP } from './cases';
 import * as E from './engine';
 import type { CaseState, Game, Strategy } from './types';
 import { MeetingStage, PartyFigure, Seal } from './Stage';
-import { Portrait, expressionOf, lookOf } from './Portrait';
+import { AgreementDoc, RelationGraph } from './Docs';
+import { PLAYER, Portrait, expressionOf, lookOf } from './Portrait';
 import { isMuted, play, setMuted, type Sfx } from './sfx';
 
 /** 按日志内容配音效。 */
@@ -55,11 +56,11 @@ export default function App() {
   const lvl = E.repLevel(g.rep);
 
   return (
-    <div className="app">
+    <div className={`app t-${g.slot}`}>
       <header>
         <h1>和事佬调解室</h1>
         <div className="hud">
-          <span>📅 {E.dateStr(g.day)} 周{E.WEEK[E.weekday(g.day)]} · {E.SLOT_NAMES[g.slot]}{E.dayNote(g.day) ? `（${E.dayNote(g.day)}）` : ''}</span>
+          <span>📅 {E.dateStr(g.day)} 周{E.WEEK[E.weekday(g.day)]} · {E.SLOT_NAMES[g.slot]}{g.half ? '（过半）' : ''}{E.dayNote(g.day) ? `（${E.dayNote(g.day)}）` : ''}</span>
           <span>💰 ¥{g.funds}</span>
           <span>🏮 口碑 {g.rep}（{E.REP_NAMES[lvl]}）</span>
           <span>🤝 关系点 {g.credits}</span>
@@ -163,7 +164,14 @@ export default function App() {
       {g.over && (
         <div className="modal"><div className="card wide">
           <h2>30 天结束</h2>
-          {g.over.split('\n').map((l, i) => i === 0 ? <h1 key={i}>{l}</h1> : <p key={i}>{l}</p>)}
+          <div className="over-hero">
+            <Portrait look={PLAYER} expr={/撤点/.test(g.over) ? 'sigh' : 'smile'} size={90} />
+            <div>
+              <h1>{g.over.split('\n')[0]}</h1>
+              <p>{g.over.split('\n')[1]}</p>
+            </div>
+            <Seal text={/撤点/.test(g.over) ? '来年再战' : '年度表彰'} color={/撤点/.test(g.over) ? '#777' : '#c0392b'} />
+          </div>
           <h3>案件复盘</h3>
           <table className="review"><tbody>
             {g.cases.map(c => (
@@ -196,7 +204,7 @@ function CaseView({ g, c, upd }: { g: Game; c: CaseState; upd: (fn: (g: Game) =>
       {hint && <p className="hint">💡 {hint}</p>}
       {d.transfer && !c.closed && (
         <div className="transfer">
-          <p>选择处理方式（耗 1 个时段）：</p>
+          <p>选择处理方式（耗半个时段）：</p>
           {E.AGENCIES.map(a => <button key={a} onClick={() => upd(x => E.transfer(x, c.id, a))}>转办到{a}</button>)}
           <button onClick={() => upd(x => E.transfer(x, c.id, null))}>留下来自己调解</button>
         </div>
@@ -232,22 +240,29 @@ function CaseView({ g, c, upd }: { g: Game; c: CaseState; upd: (fn: (g: Game) =>
 
           {tab === 'info' && (
             <div>
-              <p className="muted">每项耗 1 个时段。核心证据 2—3 条就能打开局面，别把时间浪费在次要材料上。</p>
-              {d.clues.map(k => {
-                const got = c.clues.includes(k.id);
-                return (
-                  <div key={k.id} className="clue">
-                    <button disabled={got || !can} onClick={() => upd(x => E.investigate(x, c.id, k.id))}>{k.kind}：{k.label}</button>
-                    {got && <span>{k.text}</span>}
-                  </div>
-                );
-              })}
+              <RelationGraph c={c} />
+              <p className="muted">每项耗半个时段。关键证据 2—3 条就能打开局面，别把时间浪费在次要材料上。</p>
+              <div className="cards">
+                {d.clues.map(k => {
+                  const got = c.clues.includes(k.id);
+                  return (
+                    <button key={k.id} className={`evi ${got ? 'got' : ''} ${got && k.core ? 'core' : ''}`} disabled={got || !can}
+                      onClick={() => { play('page'); upd(x => E.investigate(x, c.id, k.id)); }}>
+                      <span className="evi-ico">{({ 现场: '📷', 走访: '🗣️', 查证: '📄' } as const)[k.kind]}</span>
+                      <b>{k.label}</b>
+                      {got ? <span className="evi-text">{k.text}</span> : <span className="muted">{k.kind} · 点击调查</span>}
+                      {got && k.core && <span className="evi-tag">关键</span>}
+                      {got && !k.core && <span className="evi-tag minor">次要</span>}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
           {tab === 'talk' && (
             <div>
-              <p className="muted">本案还剩 {c.points} 个决策点。冷却不耗决策点，找关键人耗 1 个关系点。</p>
+              <p className="muted">每次谈话耗半个时段和 1 个决策点，本案还剩 {c.points} 个（每天回 1 个）。冷却不耗决策点，找关键人耗 1 个关系点。</p>
               {d.parties.map((p, i) => (
                 <div key={i} className="talkrow">
                   <b>{p.name}</b>
@@ -295,12 +310,14 @@ function CaseView({ g, c, upd }: { g: Game; c: CaseState; upd: (fn: (g: Game) =>
                 开始面对面（3 回合后签字）
               </button>
               {Math.max(...c.emotion) > 80 && <p className="warn">有人情绪超过 80，面对面会被打断，先降温。</p>}
+              <AgreementDoc g={g} c={c} />
             </div>
           )}
 
           {c.signed && !c.closed && (
             <div className="followup">
               <p>协议已签。清晰度 {Math.round(c.signed.clarity * 100)}%，可执行性 {Math.round(c.signed.feasibility * 100)}%。</p>
+              <AgreementDoc g={g} c={c} />
               {!c.signed.reneged && <button className="primary" disabled={g.day < c.signed.dueDay} onClick={() => upd(x => E.followUp(x, c.id))}>{g.day < c.signed.dueDay ? `第 ${c.signed.dueDay} 天可回访` : '上门回访'}</button>}
               {!c.signed.confirmed && (
                 <button disabled={g.rep < E.CONFIRM_REP} onClick={() => upd(x => E.judicialConfirm(x, c.id))}>

@@ -55,7 +55,10 @@ export function PartyFigure({ c, i, size = 150, dim, showLine = true }: { c: Cas
 }
 
 /** 调解室场景背景（文档 §11：掉漆圆桌、“和”字书法、锦旗、吊扇、窗外晾衣绳）。 */
-export function Room({ banners, children }: { banners: number; children: React.ReactNode }) {
+const SKY = ['#bfe0f0', '#f6c98b', '#2b3456'];
+const LIGHT = ['#ffffff00', '#ffb35a22', '#1a1f3a55'];
+
+export function Room({ banners, slot = 0, children }: { banners: number; slot?: number; children: React.ReactNode }) {
   return (
     <div className="room">
       <svg className="room-bg" viewBox="0 0 800 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -63,7 +66,9 @@ export function Room({ banners, children }: { banners: number; children: React.R
         <rect y="250" width="800" height="110" fill="#c9a777" />
         <rect y="246" width="800" height="6" fill="#9c7a4c" />
         {/* 窗与晾衣绳 */}
-        <rect x="560" y="40" width="180" height="130" fill="#bfe0f0" stroke="#8b5a2b" strokeWidth="8" />
+        <rect x="560" y="40" width="180" height="130" fill={SKY[slot]} stroke="#8b5a2b" strokeWidth="8" />
+        {slot === 2 && <><circle cx="705" cy="70" r="12" fill="#f6efc8" /><circle cx="600" cy="120" r="1.5" fill="#fff" /><circle cx="630" cy="60" r="1.2" fill="#fff" /></>}
+        {slot === 1 && <circle cx="600" cy="150" r="22" fill="#f08a4b" opacity=".8" />}
         <line x1="650" y1="40" x2="650" y2="170" stroke="#8b5a2b" strokeWidth="5" />
         <path d="M565 70 q85 24 170 0" stroke="#666" strokeWidth="1.5" fill="none" />
         <rect x="590" y="74" width="18" height="26" fill="#e27d60" /><rect x="630" y="80" width="22" height="20" fill="#85cdca" /><rect x="690" y="78" width="16" height="28" fill="#f2d16b" />
@@ -86,6 +91,8 @@ export function Room({ banners, children }: { banners: number; children: React.R
         {/* 饮水机、盆栽 */}
         <rect x="40" y="170" width="44" height="80" fill="#e8eef2" stroke="#9aa" /><rect x="48" y="130" width="28" height="40" rx="6" fill="#9fd0f0" />
         <rect x="740" y="210" width="34" height="40" fill="#a0522d" /><circle cx="757" cy="196" r="24" fill="#5c8a4a" />
+        <rect width="800" height="360" fill={LIGHT[slot]} />
+        {slot === 2 && <><line x1="300" y1="0" x2="300" y2="40" stroke="#555" strokeWidth="2" /><path d="M285 40 h30 l8 16 h-46 z" fill="#e8c35a" /><ellipse cx="300" cy="140" rx="160" ry="120" fill="#ffd77a" opacity=".18" className="lamp" /></>}
       </svg>
       <div className="room-stage">{children}</div>
       <svg className="room-table" viewBox="0 0 800 80" preserveAspectRatio="none" aria-hidden="true">
@@ -105,9 +112,18 @@ export function MeetingStage({ g, c, upd }: { g: Game; c: CaseState; upd: (fn: (
   const d = CASE_MAP[c.id];
   const logRef = useRef<HTMLDivElement>(null);
   useEffect(() => { logRef.current?.scrollTo({ top: 1e6, behavior: 'smooth' }); }, [m.history.length]);
+  // 键盘 1—4 选回话
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const i = Number(e.key) - 1;
+      if (i >= 0 && i < m.opts.length && !(e.target instanceof HTMLInputElement)) { play('tap'); upd(x => E.reply(x, c.id, m.opts[i])); }
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [m, c.id, upd]);
   return (
     <div className="meet-stage">
-      <Room banners={Math.floor(g.stats.ok / 3)}>
+      <Room banners={Math.floor(g.stats.ok / 3)} slot={g.slot}>
         <div className={`seat left ${m.who === 0 ? 'speaking' : ''}`}><PartyFigure c={c} i={0} size={170} dim={m.who !== 0} showLine={false} /></div>
         <div className="speech">
           <div className="round">面对面 · 第 {m.round + 1}/3 回合</div>
@@ -129,9 +145,9 @@ export function MeetingStage({ g, c, upd }: { g: Game; c: CaseState; upd: (fn: (
           <div className="replies">
             <small className="muted">{d.parties[m.who].name}是{d.parties[m.who].p}：{E.PERSONA_TIP[d.parties[m.who].p]}</small>
             {c.emotion[m.who] >= 70 && <small className="danger">⚠ {d.parties[m.who].name}情绪 {c.emotion[m.who]}，一句说错就可能摔门。</small>}
-            {m.opts.map(k => (
+            {m.opts.map((k, i) => (
               <button key={k} onClick={() => { play('tap'); upd(x => E.reply(x, c.id, k)); }}>
-                <span className="tone">{TONE[k]}</span>{k === 'trap' ? E.trapText(m) : E.REPLY[k]}
+                <kbd>{i + 1}</kbd><span className="tone">{TONE[k]}</span>{k === 'trap' ? E.trapText(m) : E.REPLY[k]}
               </button>
             ))}
           </div>

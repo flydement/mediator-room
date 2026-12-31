@@ -1,0 +1,13 @@
+{
+  "name": "和事佬调解室",
+  "short_name": "和事佬",
+  "description": "经营老街上一间调解室，把吵架的街坊请到一张桌子前。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#e9dfc7",
+  "theme_color": "#8b5a2b",
+  "lang": "zh-CN",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

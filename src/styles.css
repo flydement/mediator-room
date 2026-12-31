@@ -136,3 +136,44 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .room .figure figcaption { background: #fffaf0e6; border-radius: 10px; padding: 0 8px; margin-top: -4px; position: relative; z-index: 2; }
 .danger { color: #c0392b; font-weight: 600; display: block; margin: 2px 0 4px; animation: blink 1.2s 3; }
+
+/* ---------- v0.6 证据卡、关系图、协议书、昼夜 ---------- */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 6px 0; }
+.evi { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; min-height: 84px;
+  background: #fffaf0; border: 1px dashed #c9b48a; border-radius: 8px; margin: 0; transition: transform .15s, box-shadow .15s; }
+.evi:hover:not(:disabled) { transform: translateY(-2px) rotate(-.5deg); box-shadow: 0 4px 8px #0002; }
+.evi.got { opacity: 1; border-style: solid; background: #fff; box-shadow: 1px 2px 4px #0002; animation: flip .4s; }
+.evi.got:disabled { opacity: 1; cursor: default; }
+.evi.core { border-color: var(--accent); }
+.evi-ico { font-size: 18px; } .evi-text { font-size: 12.5px; color: #5a4a30; }
+.evi-tag { position: absolute; top: 6px; right: 8px; font-size: 11px; color: #fff; background: var(--accent); border-radius: 8px; padding: 0 6px; }
+.evi-tag.minor { background: #a09070; }
+@keyframes flip { from { transform: rotateY(90deg) } to { transform: none } }
+.graph { width: 100%; max-height: 250px; background: #fffaf0; border: 1px solid #e0cfa6; border-radius: 8px; margin: 4px 0 8px; }
+.graph .conflict { animation: dash 1.2s linear infinite; } @keyframes dash { to { stroke-dashoffset: -28 } }
+.graph .portrait { margin: 0 auto; }
+.doc { position: relative; margin: 14px 0 6px; padding: 18px 26px 22px; background: #fffdf6; border: 1px solid #d8c9a5; box-shadow: 0 2px 6px #0002, 0 0 0 6px #fffdf6 inset;
+  font: 14px/28px "Songti SC", "SimSun", serif; color: #2a2016; background-image: repeating-linear-gradient(#fffdf6 0 27px, #efe6cf 27px 28px); }
+.doc-title { text-align: center; font-size: 20px; letter-spacing: 6px; margin: 0; color: #2a2016; }
+.doc-no { text-align: center; font-size: 12px; color: #7a6a52; margin: 0 0 6px; }
+.doc p { margin: 0; } .doc-terms { list-style: none; padding: 0; margin: 0; }
+.doc-terms li.empty { color: #aaa; } .doc-terms li.vague { background: #fff2c4; }
+.doc-k { font-weight: 700; } .doc-warn { font-style: normal; font-size: 12px; color: #c0392b; margin-left: 6px; font-family: system-ui, sans-serif; }
+.doc-sign { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.sig { font: italic 18px "Kaiti SC", "KaiTi", cursive; color: #1d3f8a; animation: write .6s ease-out; display: inline-block; }
+@keyframes write { from { clip-path: inset(0 100% 0 0) } to { clip-path: inset(0 0 0 0) } }
+.doc-date { text-align: right; margin-top: 4px !important; }
+.doc-seal { position: absolute; right: 40px; bottom: 30px; width: 96px; height: 96px; border: 3px solid #c0392b; border-radius: 50%; color: #c0392b;
+  display: flex; align-items: center; justify-content: center; text-align: center; font: 700 13px/1.3 "KaiTi", serif; padding: 12px; opacity: .8; transform: rotate(-12deg);
+  animation: stamp .45s cubic-bezier(.2,1.6,.4,1); mix-blend-mode: multiply; }
+.doc-seal.court { right: 150px; border-radius: 6px; width: 90px; height: 50px; color: #8a1f1f; border-color: #8a1f1f; transform: rotate(8deg); }
+kbd { display: inline-block; min-width: 18px; text-align: center; font: 11px ui-monospace, monospace; border: 1px solid #c9b48a; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; margin-right: 6px; color: #6b4a2a; background: #fff; }
+.app header { transition: background .8s; }
+.app.t-1 header { background: #9a5b2a; }
+.app.t-2 header { background: #3b2a2a; }
+.app.t-2 { --wall: #d9cdb2; }
+body:has(.app.t-2) { background: #d3c6a8; }
+.lamp { animation: flicker 4s infinite; } @keyframes flicker { 0%,100% { opacity: .18 } 50% { opacity: .24 } 52% { opacity: .14 } }
+.over-hero { display: flex; align-items: center; gap: 14px; }
+.over-hero h1 { margin: 0; font-family: "KaiTi", "STKaiti", serif; color: var(--accent); }
+@media (max-width: 900px) { .doc { padding: 14px 14px 18px; } .doc-seal { right: 12px; width: 76px; height: 76px; } }

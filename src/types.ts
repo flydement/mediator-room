@@ -28,7 +28,9 @@ export interface CaseState {
 }
 export interface GameEvent { id: string; title: string; text: string; choices: { label: string; effect: string }[]; day?: number; when?: (g: Game) => boolean }
 export interface Game {
-  day: number; slot: number; funds: number; rep: number; credits: number;
+  day: number; slot: number;
+  /** 当前时段已用掉一半 */
+  half: boolean; funds: number; rep: number; credits: number;
   cases: CaseState[]; log: string[]; staff: { zhou: boolean; he: boolean; chen: boolean };
   /** 陈伯本周出马次数（每周最多 2 次） */
   chenWeek: { week: number; n: number };

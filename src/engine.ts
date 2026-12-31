@@ -10,7 +10,7 @@ export const STRATEGY: Record<Strategy, { name: string; hint: string }> = {
 const TABLE: Record<Strategy, Record<Personality, number>> = {
   reason: { 强势型: -1, 算计型: 2, 委屈型: -2, 固执型: 1, 冲动型: -1, 和事佬: 1 },
   empathy: { 强势型: -1, 算计型: 0, 委屈型: 2, 固执型: 1, 冲动型: 1, 和事佬: 1 },
-  account: { 强势型: 0, 算计型: 2, 委屈型: 0, 固执型: 1, 冲动型: -1, 和事佬: 1 },
+  account: { 强势型: 1, 算计型: 2, 委屈型: 0, 固执型: 1, 冲动型: -1, 和事佬: 1 },
 };
 export const PERSONA_TIP: Record<Personality, string> = {
   强势型: '要面子。给台阶、单独沟通；别当众反驳。',
@@ -79,7 +79,7 @@ export const EVENTS = { fixed: FIXED_EVENTS, cond: COND_EVENTS };
 
 export function newGame(seed = Date.now() & 0x7fffffff): Game {
   return {
-    seed, tutorialSeen: false, chenWeek: { week: 0, n: 0 },
+    seed, half: false, tutorialSeen: false, chenWeek: { week: 0, n: 0 },
     day: 1, slot: 0, funds: 5000, rep: 0, credits: 2, cases: [], log: ['3 月 1 日，调解室开张。街道提供了 30㎡ 活动室，网格员很快会送案子来。'],
     staff: { zhou: false, he: false, chen: false }, stats: { accepted: 0, ok: 0, fail: 0, perfOk: 0, perfAll: 0, ignored: 0, fairSum: 0, fairN: 0 },
     event: null, over: null, selected: null, eventsDone: [],
@@ -124,12 +124,18 @@ function newCaseState(id: string, day: number): CaseState {
 
 /** 用掉一个时段；晚上结束后进入次日。 */
 export function useSlot(g: Game) {
+  g.half = false;
   g.slot += 1;
   if (g.slot >= 3) { g.slot = 0; nextDay(g); }
 }
 
+/** 用掉半个时段（文档 §3.1：走访、分开谈、回访各 0.5 时段）。 */
+export function useHalf(g: Game) {
+  if (g.half) useSlot(g); else g.half = true;
+}
+
 export function skipSlot(g0: Game): Game { const g = clone(g0); say(g, '整理卷宗，喝了口茶。'); useSlot(g); return g; }
-export function skipDay(g0: Game): Game { const g = clone(g0); say(g, '收工，把今天的事记进日志。'); g.slot = 0; nextDay(g); return g; }
+export function skipDay(g0: Game): Game { const g = clone(g0); say(g, '收工，把今天的事记进日志。'); g.slot = 0; g.half = false; nextDay(g); return g; }
 
 function nextDay(g: Game) {
   g.day += 1;
@@ -179,7 +185,7 @@ export function investigate(g0: Game, id: string, clueId: string): Game {
   const clue = CASE_MAP[id].clues.find(x => x.id === clueId)!;
   c.clues.push(clueId); c.engaged = true;
   say(g, `${clue.kind}：${clue.label}。${clue.text}`);
-  useSlot(g);
+  useHalf(g);
   return g;
 }
 
@@ -202,7 +208,7 @@ export function talk(g0: Game, id: string, who: 0 | 1, s: Strategy): Game {
   const mood = score >= 2 ? '听进去了' : score === 1 ? '有些松动' : score === 0 ? '没什么反应' : score === -1 ? '有点不高兴' : '被激怒了';
   mark(c, who, score, e0, t0, extra ? `其实……${p.secret}。` : reactLine(score, g.day + c.points));
   say(g, `对${p.name}用「${STRATEGY[s].name}」：${mood}。${extra}`);
-  useSlot(g);
+  useHalf(g);
   return g;
 }
 
@@ -211,7 +217,7 @@ export function cool(g0: Game, id: string, who: 0 | 1): Game {
   const e0 = c.emotion[who]; c.emotion[who] = clamp(c.emotion[who] - 25); c.engaged = true;
   mark(c, who, 1, e0, c.trust[who], '（喝了口水，长出一口气）');
   say(g, `请${CASE_MAP[id].parties[who].name}坐下来喝杯水，冷静了一会儿。`);
-  useSlot(g);
+  useHalf(g);
   return g;
 }
 
@@ -367,7 +373,7 @@ export function followUp(g0: Game, id: string): Game {
   if (rand(g) < p) { g.stats.perfOk += 1; say(g, `回访：双方都按协议履行了。`); closeCase(g, c, 'ok', c.signed.confirmed ? '签约并司法确认，按时履行' : '签约后按时履行'); }
   else if (!c.signed.reneged) { c.signed.reneged = true; say(g, `回访：有一方口头答应却没做。需要再提醒一次（二次调解）。`); }
   else { say(g, `回访：仍没有履行，建议当事人申请司法确认或起诉。`); closeCase(g, c, 'fail', '签了协议但没履行，条款可能不够清楚'); }
-  useSlot(g);
+  useHalf(g);
   return g;
 }
 
@@ -376,7 +382,7 @@ export function remind(g0: Game, id: string): Game {
   if (!c.signed?.reneged || c.closed) return g;
   if (rand(g) < (c.signed.confirmed ? 0.85 : 0.55)) { g.stats.perfOk += 1; say(g, '二次调解后，对方补上了该做的事。'); closeCase(g, c, 'ok', '反悔后二次调解挽回'); }
   else { say(g, '二次调解仍没谈拢，只能引导对方走司法程序。'); closeCase(g, c, 'fail', '反悔后二次调解失败'); }
-  useSlot(g);
+  useHalf(g);
   return g;
 }
 
@@ -449,7 +455,7 @@ export function transfer(g0: Game, id: string, to: string | null): Game {
     g.rep = Math.max(0, g.rep - 2);
     say(g, `${to}说这事不归他们管，当事人白跑一趟，口碑 −2。`);
   }
-  useSlot(g);
+  useHalf(g);
   return g;
 }
 
