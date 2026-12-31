@@ -1,7 +1,7 @@
 // 平衡性机器人：用合理但不作弊的打法跑完一局，检验数值是否可玩。
 import { CASE_MAP } from '../src/cases';
 import * as E from '../src/engine';
-import type { CaseState, Game, Strategy } from '../src/types';
+import type { CaseState, Difficulty, Game, Strategy } from '../src/types';
 
 const BEST: Record<string, Strategy> = { 强势型: 'account', 算计型: 'account', 委屈型: 'empathy', 固执型: 'reason', 冲动型: 'empathy', 和事佬: 'empathy' };
 
@@ -20,6 +20,10 @@ function bestPicks(c: CaseState): number[] | null {
 }
 
 /** 走一步：返回新状态；没有可做的事就歇一个时段。 */
+let noise = 0; let nr = 1;
+const slip = () => { nr = (nr * 1103515245 + 12345) & 0x7fffffff; return (nr % 1000) / 1000 < noise; };
+const pickR = <T,>(a: readonly T[]) => { nr = (nr * 1103515245 + 12345) & 0x7fffffff; return a[nr % a.length]; };
+
 export function step(g: Game): Game {
   if (g.event) return E.resolveEvent(g, 0);
   // 面对面进行中：挑让对方情绪最低且不摔门的回话
@@ -28,6 +32,7 @@ export function step(g: Game): Game {
     // 只按界面上能看到的性格提示选，不偷看结果
     const m = inMeet.meet!; const p = CASE_MAP[inMeet.id].parties[m.who].p;
     const pref = { 强势型: 'face', 算计型: 'account', 委屈型: 'empathy', 固执型: 'reason', 冲动型: 'empathy', 和事佬: 'face' }[p];
+    if (slip()) return E.reply(g, inMeet.id, pickR(m.opts));
     return E.reply(g, inMeet.id, (m.opts.find(o => o === pref) ?? m.opts.find(o => o !== 'trap'))!);
   }
   const open = g.cases.filter(c => !c.closed).sort((a, b) => a.deadlineDay - b.deadlineDay);
@@ -45,7 +50,7 @@ export function step(g: Game): Game {
     const hot = c.emotion[0] > 80 ? 0 : c.emotion[1] > 80 ? 1 : -1;
     if (hot >= 0) return E.cool(g, c.id, hot as 0 | 1);
     const low = c.trust[0] < 35 ? 0 : c.trust[1] < 35 ? 1 : -1;
-    if (low >= 0 && c.points > 0) return E.talk(g, c.id, low as 0 | 1, BEST[d.parties[low].p]);
+    if (low >= 0 && c.points > 0) return E.talk(g, c.id, low as 0 | 1, slip() ? pickR(['reason', 'empathy', 'account'] as const) : BEST[d.parties[low].p]);
     const picks = bestPicks(c);
     if (!picks) continue;
     let n = g; picks.forEach((p, i) => { n = E.pick(n, c.id, i, p); });
@@ -59,8 +64,10 @@ export function step(g: Game): Game {
   return E.tick(g);
 }
 
-export function playOut(seed: number): Game {
-  let g = E.closeTutorial(E.startGame(E.newGame(seed)));
+/** noise：每个决定有多大概率随手乱选（0 = 高手，0.3 = 普通玩家）。 */
+export function playOut(seed: number, diff: Difficulty = 'normal', slipRate = 0): Game {
+  noise = slipRate; nr = seed;
+  let g = E.closeTutorial(E.startGame(E.newGame(seed, diff)));
   g = E.hire(g, 'he');
   for (let i = 0; i < 2000 && !g.over; i++) {
     if (g.day === 7 && !g.staff.chen) g = E.hire(g, 'chen');

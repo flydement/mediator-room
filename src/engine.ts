@@ -1,5 +1,5 @@
-import { ARRIVALS, CASE_MAP } from './cases';
-import type { CaseState, Game, GameEvent, Meeting, Personality, ReplyKey, Strategy } from './types';
+import { ARRIVALS, CASES, CASE_MAP, SCHEDULE_DAYS } from './cases';
+import type { CaseState, Difficulty, Game, GameEvent, Meeting, Personality, ReplyKey, Strategy } from './types';
 
 export const SLOT_NAMES = ['上午', '下午', '晚上'];
 export const STRATEGY: Record<Strategy, { name: string; hint: string }> = {
@@ -77,8 +77,29 @@ const COND_EVENTS: GameEvent[] = [
 ];
 export const EVENTS = { fixed: FIXED_EVENTS, cond: COND_EVENTS };
 
-export function newGame(seed = Date.now() & 0x7fffffff): Game {
+export const DIFFICULTY: Record<Difficulty, { name: string; desc: string; need: number; deadline: number; trap: number; emotion: number; points: number }> = {
+  easy: { name: '轻松', desc: '期限更长，当事人更好说话。适合先看故事。', need: -1, deadline: 3, trap: 12, emotion: -10, points: 4 },
+  normal: { name: '标准', desc: '按设计文档的基准数值。', need: 0, deadline: 0, trap: 20, emotion: 0, points: 4 },
+  hard: { name: '较难', desc: '期限短、火气大、决策点少，签字门槛更高。', need: 3, deadline: -4, trap: 28, emotion: 12, points: 3 },
+};
+
+/** 按种子抽本局案件：每个到达日从同难度的案件池里挑，不重复。 */
+export function buildSchedule(seed: number, difficulty: Difficulty = 'normal'): [number, string][] {
+  const tmp = { seed } as Game;
+  const pools: Record<number, string[]> = { 1: [], 2: [], 3: [] };
+  CASES.filter(c => !c.transfer && c.id !== 'C01').forEach(c => pools[c.diff].push(c.id));
+  for (const k of [1, 2, 3]) pools[k] = pools[k].map(id => [rand(tmp), id] as const).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const out: [number, string][] = [[1, 'C01'], [8, 'T01'], [16, 'T02']];
+  // 轻松少几件；较难案源更密（文档 §8.2：成长期起月接案量上升）
+  const days = difficulty === 'easy' ? SCHEDULE_DAYS.filter((_, i) => i % 4 !== 3)
+    : difficulty === 'hard' ? [...SCHEDULE_DAYS, { day: 3, diff: 1 as const }, { day: 6, diff: 1 as const }, { day: 10, diff: 2 as const }, { day: 12, diff: 2 as const }, { day: 20, diff: 3 as const }] : SCHEDULE_DAYS;
+  for (const s of days) { const id = pools[s.diff].shift(); if (id) out.push([s.day, id]); }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+export function newGame(seed = Date.now() & 0x7fffffff, difficulty: Difficulty = 'normal'): Game {
   return {
+    difficulty, schedule: buildSchedule(seed, difficulty),
     seed, half: false, tutorialSeen: false, chenWeek: { week: 0, n: 0 },
     day: 1, slot: 0, funds: 5000, rep: 0, credits: 2, cases: [], log: ['3 月 1 日，调解室开张。街道提供了 30㎡ 活动室，网格员很快会送案子来。'],
     staff: { zhou: false, he: false, chen: false }, stats: { accepted: 0, ok: 0, fail: 0, perfOk: 0, perfAll: 0, ignored: 0, fairSum: 0, fairN: 0 },
@@ -114,12 +135,12 @@ export function resolveEvent(g0: Game, idx: number): Game {
   return g;
 }
 
-export function arrivalsFor(day: number): string[] { return ARRIVALS.filter(a => a[0] === day).map(a => a[1]); }
+export function arrivalsFor(g: Game, day: number): string[] { return (g.schedule ?? ARRIVALS).filter(a => a[0] === day).map(a => a[1]); }
 
-function newCaseState(id: string, day: number): CaseState {
-  const d = CASE_MAP[id];
-  return { id, opened: false, closed: false, deadlineDay: day + d.deadline, clues: [], emotion: [d.parties[0].emotion, d.parties[1].emotion],
-    trust: [0, 0], points: 4, picks: [null, null, null, null], engaged: false };
+function newCaseState(id: string, day: number, g: Game): CaseState {
+  const d = CASE_MAP[id]; const df = DIFFICULTY[g.difficulty ?? 'normal'];
+  return { id, needMod: df.need, opened: false, closed: false, deadlineDay: day + Math.max(4, d.deadline + df.deadline), clues: [], emotion: [clamp(d.parties[0].emotion + df.emotion), clamp(d.parties[1].emotion + df.emotion)],
+    trust: [0, 0], points: df.points, picks: [null, null, null, null], engaged: false };
 }
 
 /** 用掉一个时段；晚上结束后进入次日。 */
@@ -146,7 +167,7 @@ function nextDay(g: Game) {
       // 情绪随时间自然回落，临近期限时升高
       const near = c.deadlineDay - g.day <= 2;
       c.emotion = c.emotion.map(e => clamp(e + (near ? 4 : -2))) as [number, number];
-      if (c.opened) c.points = Math.min(4, c.points + 1); // 新一天可再约谈
+      if (c.opened) c.points = Math.min(DIFFICULTY[g.difficulty ?? 'normal'].points, c.points + 1); // 新一天可再约谈
       if (g.day > c.deadlineDay) {
         closeCase(g, c, 'timeout', c.opened ? '拖过了期限' : '一直没受理');
         say(g, CASE_MAP[c.id].transfer ? `「${CASE_MAP[c.id].title}」没人接手，当事人自己去找了别的部门，口碑 −2。` : `案件「${CASE_MAP[c.id].title}」超过期限，当事人放弃了调解。`);
@@ -155,8 +176,8 @@ function nextDay(g: Game) {
     }
   }
   if (g.day % 7 === 0) { g.credits += 1; }
-  for (const id of arrivalsFor(g.day)) {
-    g.cases.push(newCaseState(id, g.day)); say(g, `网格员送来新案件：「${CASE_MAP[id].title}」。`);
+  for (const id of arrivalsFor(g, g.day)) {
+    g.cases.push(newCaseState(id, g.day, g)); say(g, `网格员送来新案件：「${CASE_MAP[id].title}」。`);
   }
   const ev = FIXED_EVENTS[g.day] ?? COND_EVENTS.find(e => !g.eventsDone.includes(e.id) && e.when?.(g));
   if (ev && !g.eventsDone.includes(ev.id)) { const { when: _w, ...plain } = ev; g.event = plain; }
@@ -166,7 +187,7 @@ export function selectCase(g0: Game, id: string | null): Game { return { ...g0, 
 
 export function startGame(g0: Game): Game {
   const g = clone(g0);
-  for (const id of arrivalsFor(1)) g.cases.push(newCaseState(id, 1));
+  for (const id of arrivalsFor(g, 1)) g.cases.push(newCaseState(id, 1, g));
   g.selected = g.cases[0]?.id ?? null;
   return g;
 }
@@ -245,8 +266,9 @@ export function assess(c: CaseState, bonus = 0): Assessment {
   const tb = (t: number) => Math.min(2, Math.floor(t / 35));
   const ua = c.clues.includes('s1') ? 1 : 0; // 知道对方的难处，更愿意让步
   const ub = c.clues.includes('s0') ? 1 : 0;
-  const sat: [number, number] = [sa + tb(c.trust[0]) + ua + bonus, sb + tb(c.trust[1]) + ub + bonus];
-  const base = 3 + d.diff;
+  const cb = (i: 0 | 1) => (c.care?.[i] != null && c.care[i] === careOptions(c, i).correct ? 1 : 0); // 说中心结
+  const sat: [number, number] = [sa + tb(c.trust[0]) + ua + bonus + cb(0), sb + tb(c.trust[1]) + ub + bonus + cb(1)];
+  const base = 3 + d.diff + (c.needMod ?? 0);
   const need: [number, number] = [base + (c.emotion[0] > 60 ? 1 : 0), base + (c.emotion[1] > 60 ? 1 : 0)];
   return { sat, need, clarity: n ? clear / n : 0, feasibility: n ? feas / n : 0, fairness: n ? 1 - Math.min(1, Math.abs(sa - sb) / 8) : 0, complete: n === d.slots.length };
 }
@@ -310,7 +332,7 @@ export function reply(g0: Game, id: string, key: ReplyKey): Game {
   if (key === 'empathy' && g.staff.he) score += 1;
   score = Math.max(-2, Math.min(2, score));
   const e0 = c.emotion[m.who], t0 = c.trust[m.who];
-  c.emotion[m.who] = clamp(c.emotion[m.who] - score * 8 + (key === 'trap' ? 20 : 0), 0, 100);
+  c.emotion[m.who] = clamp(c.emotion[m.who] - score * 8 + (key === 'trap' ? DIFFICULTY[g.difficulty ?? 'normal'].trap : 0), 0, 100);
   c.trust[m.who] = clamp(c.trust[m.who] + score * 5);
   if (key === 'empathy' && d.parties[other].p === '强势型') c.emotion[other] = clamp(c.emotion[other] + 6); // 被认为偏袒
   const text = key === 'trap' ? trapText(m) : REPLY[key];
@@ -421,7 +443,7 @@ export function load(): Game | null {
     const s = localStorage.getItem('mediator-room-save-v2'); if (!s) return null;
     const old = JSON.parse(s) as Partial<Game>; const base = newGame();
     // 旧存档缺的新字段用默认值补上
-    return { ...base, ...old, tutorialSeen: true, staff: { ...base.staff, ...old.staff }, stats: { ...base.stats, ...old.stats }, chenWeek: old.chenWeek ?? base.chenWeek };
+    return { ...base, ...old, difficulty: old.difficulty ?? 'normal', schedule: old.schedule ?? ARRIVALS, tutorialSeen: true, staff: { ...base.staff, ...old.staff }, stats: { ...base.stats, ...old.stats }, chenWeek: old.chenWeek ?? base.chenWeek };
   } catch { return null; }
 }
 export function clearSave() { try { localStorage.removeItem('mediator-room-save-v2'); } catch { /* ignore */ } }
@@ -534,4 +556,25 @@ export function kpi(g: Game): Kpi {
   const perf = g.stats.perfAll ? g.stats.perfOk / g.stats.perfAll : 0;
   const satisfaction = g.stats.fairN ? g.stats.fairSum / g.stats.fairN : 0;
   return { success, perf, satisfaction, coef: Math.round((0.7 + 0.6 * success) * 100) / 100, done };
+}
+
+const h32 = (s: string) => [...s].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0, 17);
+/** 理争点选项：真正在意的（隐情）、表面诉求、别的案子里的干扰项。顺序固定，读档不变。 */
+export function careOptions(c: CaseState, i: 0 | 1): { opts: string[]; correct: number } {
+  const d = CASE_MAP[c.id]; const p = d.parties[i];
+  const others = CASES.filter(x => x.id !== c.id && !x.transfer).flatMap(x => x.parties.map(q => q.secret));
+  const decoy = others[h32(c.id + i) % others.length];
+  const raw = [p.secret, `就是想要：${p.claim}`, decoy];
+  const order = [0, 1, 2].sort((a, b) => h32(c.id + i + a) - h32(c.id + i + b));
+  return { opts: order.map(k => raw[k]), correct: order.indexOf(0) };
+}
+export function setCare(g0: Game, id: string, i: 0 | 1, opt: number): Game {
+  const g = clone(g0); const c = g.cases.find(x => x.id === id)!;
+  if (c.signed || c.closed || c.meet) return g;
+  const care = c.care ?? [null, null]; care[i] = opt; c.care = care;
+  return g;
+}
+export function setDifficulty(g0: Game, d: Difficulty): Game {
+  // 换难度等于重开一局，保留种子
+  const g = startGame(newGame(g0.seed, d)); g.tutorialSeen = true; return g;
 }

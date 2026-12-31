@@ -139,3 +139,38 @@ describe('流程', () => {
     expect(typeof g.seed).toBe('number');
   });
 });
+
+describe('v0.7', () => {
+  it('每局抽 11 件可调解案件 + C01 + 2 件转办，不重复，难度按天递增', () => {
+    for (const seed of [1, 2, 3, 99]) {
+      const s = E.buildSchedule(seed);
+      const ids = s.map(x => x[1]);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids).toContain('C01'); expect(ids).toContain('T01'); expect(ids).toContain('T02');
+      expect(s.length).toBe(14);
+      const diffs = s.filter(x => !CASE_MAP[x[1]].transfer).map(x => CASE_MAP[x[1]].diff);
+      expect([...diffs].sort()).toEqual(diffs);
+    }
+    expect(E.buildSchedule(1)).not.toEqual(E.buildSchedule(2));
+  });
+
+  it('理争点：正确选项就是隐情，说中给满意度 +1', () => {
+    for (const d of CASES.filter(c => !c.transfer)) {
+      for (const i of [0, 1] as const) {
+        const co = E.careOptions(blank(d.id), i);
+        expect(co.opts).toHaveLength(3);
+        expect(co.opts[co.correct]).toBe(d.parties[i].secret);
+      }
+    }
+    let g = E.accept(fresh(), 'C01');
+    const before = E.assess(get(g, 'C01')).sat[0];
+    g = E.setCare(g, 'C01', 0, E.careOptions(get(g, 'C01'), 0).correct);
+    expect(E.assess(get(g, 'C01')).sat[0]).toBe(before + 1);
+  });
+
+  it('难度改变期限与门槛', () => {
+    const e = E.startGame(E.newGame(5, 'easy')), h = E.startGame(E.newGame(5, 'hard'));
+    expect(e.cases[0].deadlineDay).toBeGreaterThan(h.cases[0].deadlineDay);
+    expect(E.assess(h.cases[0]).need[0]).toBeGreaterThan(E.assess(e.cases[0]).need[0]);
+  });
+});

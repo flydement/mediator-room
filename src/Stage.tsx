@@ -7,11 +7,17 @@ import type { CaseState, Game, Reaction } from './types';
 
 const reduced = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+export type TextSpeed = 'slow' | 'normal' | 'fast' | 'instant';
+const SPEED_MS: Record<TextSpeed, number> = { slow: 55, normal: 28, fast: 12, instant: 0 };
+export const getTextSpeed = (): TextSpeed => { try { return (localStorage.getItem('mediator-room-text') as TextSpeed) || 'normal'; } catch { return 'normal'; } };
+export const setTextSpeed = (s: TextSpeed) => { try { localStorage.setItem('mediator-room-text', s); } catch { /* ignore */ } };
+
 /** 打字机对白：点一下直接显示全文。 */
-export function Typewriter({ text, speed = 28 }: { text: string; speed?: number }) {
-  const [n, setN] = useState(reduced() ? text.length : 0);
+export function Typewriter({ text }: { text: string }) {
+  const speed = SPEED_MS[getTextSpeed()];
+  const [n, setN] = useState(reduced() || !speed ? text.length : 0);
   useEffect(() => {
-    if (reduced()) { setN(text.length); return; }
+    if (reduced() || !speed) { setN(text.length); return; }
     setN(0);
     let i = 0;
     const t = setInterval(() => {

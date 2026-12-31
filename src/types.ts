@@ -1,4 +1,5 @@
 export type Personality = '强势型' | '算计型' | '委屈型' | '固执型' | '冲动型' | '和事佬';
+export type Difficulty = 'easy' | 'normal' | 'hard';
 export type Strategy = 'reason' | 'empathy' | 'account';
 
 export interface PartyDef {
@@ -19,6 +20,10 @@ export interface CaseState {
   clues: string[]; emotion: [number, number]; trust: [number, number];
   points: number; picks: (number | null)[]; engaged: boolean;
   meet?: Meeting;
+  /** 难度对签字门槛的修正 */
+  needMod?: number;
+  /** 理争点：玩家判断每位当事人“真正在意的是什么”（选项下标） */
+  care?: [number | null, number | null];
   /** 每位当事人最近一次反应，用于表情与特效 */
   react?: [Reaction | null, Reaction | null];
   signed?: { day: number; dueDay: number; clarity: number; feasibility: number; fairness: number; margin: number; reneged?: boolean; confirmed?: boolean };
@@ -37,6 +42,9 @@ export interface Game {
   /** 可复现的随机种子 */
   seed: number;
   tutorialSeen: boolean;
+  difficulty: Difficulty;
+  /** 本局案件到达表 [天, 案件 id] */
+  schedule: [number, string][];
   stats: { accepted: number; ok: number; fail: number; perfOk: number; perfAll: number; ignored: number; fairSum: number; fairN: number };
   event: GameEvent | null; over: string | null; selected: string | null; eventsDone: string[];
 }
