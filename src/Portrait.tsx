@@ -60,7 +60,7 @@ export function Portrait({ look, expr, size = 160, dim, anim, label }: {
   const mouth = {
     smile: <path d="M88 128 q12 10 24 0" stroke="#7a3328" strokeWidth="3" fill="#c9645a" strokeLinecap="round" />,
     calm: <path d="M91 129 q9 3 18 0" stroke="#7a3328" strokeWidth="3" fill="none" strokeLinecap="round" />,
-    frown: <path d="M90 132 q10 -6 20 0" stroke="#7a3328" strokeWidth="3" fill="none" strokeLinecap="round" />,
+    frown: <path d="M89 133 q11 -9 22 0" stroke="#7a3328" strokeWidth="3" fill="none" strokeLinecap="round" />,
     angry: <path d="M88 133 q12 -12 24 0 z" stroke="#7a3328" strokeWidth="3" fill="#7a3328" strokeLinejoin="round" />,
     cry: <path d="M89 133 q11 -8 22 0" stroke="#7a3328" strokeWidth="3" fill="none" strokeLinecap="round" />,
     sigh: <ellipse cx="100" cy="131" rx="5" ry="3.5" fill="#7a3328" />,

@@ -119,6 +119,7 @@ export function MeetingStage({ g, c, upd }: { g: Game; c: CaseState; upd: (fn: (
       </Room>
       <div className="meet-bottom">
         <div className="chatlog" ref={logRef}>
+          {!m.history.length && <p className="muted">（双方在圆桌两边坐下，屋里很安静。）</p>}
           {m.history.map((h, i) => (
             <p key={i} className={h.who === 'me' ? 'me' : ''}><b>{h.who === 'me' ? '你' : d.parties[h.who].name}</b>：{h.text}</p>
           ))}
@@ -127,6 +128,7 @@ export function MeetingStage({ g, c, upd }: { g: Game; c: CaseState; upd: (fn: (
           <Portrait look={PLAYER} expr="calm" size={70} />
           <div className="replies">
             <small className="muted">{d.parties[m.who].name}是{d.parties[m.who].p}：{E.PERSONA_TIP[d.parties[m.who].p]}</small>
+            {c.emotion[m.who] >= 70 && <small className="danger">⚠ {d.parties[m.who].name}情绪 {c.emotion[m.who]}，一句说错就可能摔门。</small>}
             {m.opts.map(k => (
               <button key={k} onClick={() => { play('tap'); upd(x => E.reply(x, c.id, k)); }}>
                 <span className="tone">{TONE[k]}</span>{k === 'trap' ? E.trapText(m) : E.REPLY[k]}
