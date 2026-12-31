@@ -19,6 +19,17 @@ export default function App() {
   const [g, setG] = useState<Game>(() => E.load() ?? E.startGame(E.newGame()));
   const upd = (fn: (g: Game) => Game) => setG(prev => fn(prev));
   useEffect(() => { E.save(g); }, [g]);
+  // 时间流逝：1x 下一个时段 4 秒（一天 12 秒）；有弹窗或面对面时自动暂停
+  const [speed, setSpeed] = useState(0);
+  const busy = !!g.event || !!g.over || !g.tutorialSeen || g.cases.some(c => c.meet);
+  useEffect(() => {
+    if (!speed || busy) return;
+    const t = setInterval(() => upd(E.tick), 4000 / speed);
+    return () => clearInterval(t);
+  }, [speed, busy]);
+  const k = E.kpi(g);
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const restart = () => { E.clearSave(); setSpeed(0); setG(E.closeTutorial(E.startGame(E.newGame()))); };
 
   const sel = g.cases.find(c => c.id === g.selected) ?? null;
   const open = g.cases.filter(c => !c.closed).length;
@@ -36,9 +47,12 @@ export default function App() {
           <span>📂 在办 {open}</span>
         </div>
         <div className="hud-btn">
+          <span className="speed" role="group" aria-label="时间速度">
+            {[0, 1, 2, 4].map(v => <button key={v} className={speed === v ? 'on' : ''} onClick={() => setSpeed(v)}>{v ? `${v}x` : '⏸'}</button>)}
+          </span>
           <button onClick={() => upd(E.skipSlot)}>歇一个时段</button>
           <button onClick={() => upd(E.skipDay)}>收工到明天</button>
-          <button className="ghost" onClick={() => { if (confirm('重新开始？存档会被覆盖。')) { E.clearSave(); setG(E.startGame(E.newGame())); } }}>重开</button>
+          <button className="ghost" onClick={() => { if (confirm('重新开始？存档会被覆盖。')) restart(); }}>重开</button>
         </div>
       </header>
 
@@ -65,6 +79,13 @@ export default function App() {
             );
           })}
           {!g.cases.length && <p className="muted">暂时没有案件。</p>}
+          <h2>本月考核</h2>
+          <table className="kpi"><tbody>
+            <tr><td>调解成功率</td><td className={k.done && k.success < 0.65 ? 'warn' : ''}>{k.done ? pct(k.success) : '—'}</td><td className="muted">目标 ≥65%</td></tr>
+            <tr><td>协议履行率</td><td>{g.stats.perfAll ? pct(k.perf) : '—'}</td><td className="muted">目标 ≥70%</td></tr>
+            <tr><td>群众满意度</td><td>{g.stats.fairN ? pct(k.satisfaction) : '—'}</td><td className="muted">协议公平性</td></tr>
+            <tr><td>考核系数</td><td>{k.done ? k.coef : '—'}</td><td className="muted">0.7—1.3</td></tr>
+          </tbody></table>
           <h2>团队</h2>
           <div className="staff">
             <div>老主任（顾问）：可在案件里「找关键人」。</div>
@@ -76,11 +97,15 @@ export default function App() {
               何社工（共情，¥3,200/月）：
               {g.staff.he ? '已入职' : <button disabled={g.day < 7} onClick={() => upd(x => E.hire(x, 'he'))}>{g.day < 7 ? '第 7 天解锁' : '招募'}</button>}
             </div>
+            <div>
+              陈伯（乡贤，每次 ¥{E.CHEN_FEE}，每周 2 次）：
+              {g.staff.chen ? `本周还能请 ${E.chenLeft(g)} 次` : <button disabled={g.day < 7} onClick={() => upd(x => E.hire(x, 'chen'))}>{g.day < 7 ? '第 7 天解锁' : '请他帮忙'}</button>}
+            </div>
           </div>
         </aside>
 
         <section className="center">
-          {sel ? <CaseView g={g} c={sel} upd={upd} /> : <p className="muted">从左边选一张案件卡。</p>}
+          {sel ? <CaseView key={sel.id} g={g} c={sel} upd={upd} /> : <p className="muted">从左边选一张案件卡。</p>}
         </section>
 
         <aside className="logbox">
@@ -95,11 +120,37 @@ export default function App() {
           {g.event.choices.map((ch, i) => <button key={i} onClick={() => upd(x => E.resolveEvent(x, i))}>{ch.label}</button>)}
         </div></div>
       )}
-      {g.over && (
+      {!g.tutorialSeen && !g.over && (
         <div className="modal"><div className="card">
+          <h2>欢迎来到和事佬调解室</h2>
+          <p>你在老街开了一间调解室。街坊吵架了，会来找你。</p>
+          <ol>
+            <li><b>受理</b>：听双方说，登记下来。</li>
+            <li><b>走访取证</b>：看现场、问邻居，找关键证据。</li>
+            <li><b>背对背</b>：分开谈。按性格选说法，问出没说破的隐情。</li>
+            <li><b>拼协议</b>：每个条款选一项。🔒 选项要先找到线索。</li>
+            <li><b>面对面</b>：三句话说好，双方签字。</li>
+            <li><b>回访</b>：三天后看他们有没有照做。</li>
+          </ol>
+          <p className="muted">你不判谁赢，只帮他们自己愿意把事了了。不属于调解范围的事，要转给对的部门。</p>
+          <button className="primary" onClick={() => upd(E.closeTutorial)}>开门营业</button>
+        </div></div>
+      )}
+      {g.over && (
+        <div className="modal"><div className="card wide">
           <h2>30 天结束</h2>
           {g.over.split('\n').map((l, i) => i === 0 ? <h1 key={i}>{l}</h1> : <p key={i}>{l}</p>)}
-          <button onClick={() => { E.clearSave(); setG(E.startGame(E.newGame())); }}>再来一年</button>
+          <h3>案件复盘</h3>
+          <table className="review"><tbody>
+            {g.cases.map(c => (
+              <tr key={c.id}>
+                <td>{c.id}</td><td>{CASE_MAP[c.id].title}</td>
+                <td className={c.result === 'ok' || c.result === 'transfer' ? 'good' : 'bad'}>{({ ok: '成功', fail: '未成', timeout: '超期', transfer: '转办' } as const)[c.result ?? 'fail']}</td>
+                <td className="muted">{c.note ?? ''}</td>
+              </tr>
+            ))}
+          </tbody></table>
+          <button className="primary" onClick={restart}>再来一局</button>
         </div></div>
       )}
     </div>
@@ -189,6 +240,7 @@ function CaseView({ g, c, upd }: { g: Game; c: CaseState; upd: (fn: (g: Game) =>
                   ))}
                   <button disabled={!can} onClick={() => upd(x => E.cool(x, c.id, i as 0 | 1))}>冷却降温</button>
                   <button disabled={!can || g.credits <= 0} onClick={() => upd(x => E.keyPerson(x, c.id, i as 0 | 1))}>找{d.keyPerson}</button>
+                  {g.staff.chen && <button disabled={!can || E.chenLeft(g) <= 0} onClick={() => upd(x => E.askChen(x, c.id, i as 0 | 1))}>请陈伯出面（¥{E.CHEN_FEE}）</button>}
                 </div>
               ))}
             </div>

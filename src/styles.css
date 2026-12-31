@@ -43,3 +43,18 @@ h2 { font-size: 16px; margin: 6px 0; } h3 { font-size: 13px; margin: 8px 0 4px; 
 .meet p { margin: 3px 0; } .meet .me { color: #4a7fb5; } .meet .react { color: #7a6a52; font-style: italic; }
 .meet .speaker { font-size: 15px; margin-top: 8px; }
 .replies { display: flex; flex-direction: column; align-items: flex-start; margin-top: 6px; }
+
+.speed { display: inline-flex; margin-right: 6px; } .speed button { margin: 0; border-radius: 0; padding: 4px 8px; }
+.speed button:first-child { border-radius: 6px 0 0 6px; } .speed button:last-child { border-radius: 0 6px 6px 0; }
+.kpi, .review { width: 100%; border-collapse: collapse; font-size: 13px; }
+.kpi td, .review td { padding: 2px 4px; border-bottom: 1px dashed #d8c9a5; }
+.review td.good { color: #3c7a2b; font-weight: 600; } .review td.bad { color: #b03a2e; font-weight: 600; }
+.card.wide { max-width: 640px; max-height: 85vh; overflow: auto; }
+.card ol { padding-left: 20px; } .card ol li { margin: 3px 0; }
+td.warn { color: #c0392b; font-weight: 600; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 900px) {
+  header { position: sticky; top: 0; z-index: 5; }
+  .logbox { max-height: 40vh; }
+  .replies button, .opts button { width: 100%; text-align: left; }
+}

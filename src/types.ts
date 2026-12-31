@@ -21,12 +21,19 @@ export interface CaseState {
   meet?: Meeting;
   signed?: { day: number; dueDay: number; clarity: number; feasibility: number; fairness: number; margin: number; reneged?: boolean; confirmed?: boolean };
   result?: 'ok' | 'fail' | 'timeout' | 'transfer';
+  /** 结案原因，用于年终复盘 */
+  note?: string;
 }
-export interface GameEvent { id: string; title: string; text: string; choices: { label: string; effect: string }[] }
+export interface GameEvent { id: string; title: string; text: string; choices: { label: string; effect: string }[]; day?: number; when?: (g: Game) => boolean }
 export interface Game {
   day: number; slot: number; funds: number; rep: number; credits: number;
-  cases: CaseState[]; log: string[]; staff: { zhou: boolean; he: boolean };
-  stats: { accepted: number; ok: number; fail: number; perfOk: number; perfAll: number; ignored: number };
+  cases: CaseState[]; log: string[]; staff: { zhou: boolean; he: boolean; chen: boolean };
+  /** 陈伯本周出马次数（每周最多 2 次） */
+  chenWeek: { week: number; n: number };
+  /** 可复现的随机种子 */
+  seed: number;
+  tutorialSeen: boolean;
+  stats: { accepted: number; ok: number; fail: number; perfOk: number; perfAll: number; ignored: number; fairSum: number; fairN: number };
   event: GameEvent | null; over: string | null; selected: string | null; eventsDone: string[];
 }
 

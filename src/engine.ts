@@ -24,7 +24,15 @@ const SUBSIDY = { 1: 200, 2: 400, 3: 800 } as const;
 const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n));
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
-export const EVENTS: Record<number, GameEvent> = {
+/** mulberry32：存进存档，读档后结果一样，不能靠读档刷运气。 */
+export function rand(g: Game): number {
+  let t = (g.seed = (g.seed + 0x6d2b79f5) | 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+const FIXED_EVENTS: Record<number, GameEvent> = {
   5: { id: 'e1', title: '调解中被录像发群', text: '有人把你和当事人的谈话拍了发进业主群，评论区很热闹。', choices: [
     { label: '主动发一条说明，引导正面传播', effect: 'rep+4' }, { label: '不理会，继续办案', effect: 'rep-2' }] },
   9: { id: 'e2', title: '调解员被投诉', text: '有居民投诉你“偏袒”一方，街道来问情况。', choices: [
@@ -39,10 +47,25 @@ export const EVENTS: Record<number, GameEvent> = {
     { label: '主动上门交流合作', effect: 'rep+4' }, { label: '做出自己的特色，不理会', effect: 'rep+2' }] },
 };
 
-export function newGame(): Game {
+// 条件事件：满足条件的第一个未发生事件，在没有固定事件的日子触发
+const COND_EVENTS: GameEvent[] = [
+  { id: 'e7', title: '网红博主来拍', text: '一位本地博主想拍“和事佬的一天”。能涨知名度，也可能被说“和稀泥”。',
+    when: g => g.rep >= 60 && g.day >= 10, choices: [
+      { label: '配合拍摄，当事人一律打码', effect: 'rep+8' }, { label: '只拍调解室环境，不拍当事人', effect: 'rep+3' }, { label: '婉拒', effect: 'rep+0' }] },
+  { id: 'e8', title: '调解案例入选汇编', text: '区司法局想把你的案子编进《人民调解案例汇编》，还邀请你去讲一堂课。',
+    when: g => g.rep >= 100, choices: [
+      { label: '花一个时段写案例总结，去讲课', effect: 'rep+10;funds+500;slot' }, { label: '太忙，下次吧', effect: 'rep+0' }] },
+  { id: 'e9', title: '街道临时活动经费', text: '街道看到调解室账上吃紧，问你要不要申请一笔临时活动经费。',
+    when: g => g.funds < 1500, choices: [
+      { label: '写申请，说明用途', effect: 'funds+1500;slot' }, { label: '咬牙撑着', effect: 'rep+0' }] },
+];
+export const EVENTS = { fixed: FIXED_EVENTS, cond: COND_EVENTS };
+
+export function newGame(seed = Date.now() & 0x7fffffff): Game {
   return {
+    seed, tutorialSeen: false, chenWeek: { week: 0, n: 0 },
     day: 1, slot: 0, funds: 5000, rep: 0, credits: 2, cases: [], log: ['3 月 1 日，调解室开张。街道提供了 30㎡ 活动室，网格员很快会送案子来。'],
-    staff: { zhou: false, he: false }, stats: { accepted: 0, ok: 0, fail: 0, perfOk: 0, perfAll: 0, ignored: 0 },
+    staff: { zhou: false, he: false, chen: false }, stats: { accepted: 0, ok: 0, fail: 0, perfOk: 0, perfAll: 0, ignored: 0, fairSum: 0, fairN: 0 },
     event: null, over: null, selected: null, eventsDone: [],
   };
 }
@@ -103,7 +126,7 @@ function nextDay(g: Game) {
       c.emotion = c.emotion.map(e => clamp(e + (near ? 4 : -2))) as [number, number];
       if (c.opened) c.points = Math.min(4, c.points + 1); // 新一天可再约谈
       if (g.day > c.deadlineDay) {
-        closeCase(g, c, 'timeout');
+        closeCase(g, c, 'timeout', c.opened ? '拖过了期限' : '一直没受理');
         say(g, CASE_MAP[c.id].transfer ? `「${CASE_MAP[c.id].title}」没人接手，当事人自己去找了别的部门，口碑 −2。` : `案件「${CASE_MAP[c.id].title}」超过期限，当事人放弃了调解。`);
         if (CASE_MAP[c.id].transfer) g.rep = Math.max(0, g.rep - 2);
       }
@@ -113,8 +136,8 @@ function nextDay(g: Game) {
   for (const id of arrivalsFor(g.day)) {
     g.cases.push(newCaseState(id, g.day)); say(g, `网格员送来新案件：「${CASE_MAP[id].title}」。`);
   }
-  const ev = EVENTS[g.day];
-  if (ev && !g.eventsDone.includes(ev.id)) g.event = ev;
+  const ev = FIXED_EVENTS[g.day] ?? COND_EVENTS.find(e => !g.eventsDone.includes(e.id) && e.when?.(g));
+  if (ev && !g.eventsDone.includes(ev.id)) { const { when: _w, ...plain } = ev; g.event = plain; }
 }
 
 export function selectCase(g0: Game, id: string | null): Game { return { ...g0, selected: id }; }
@@ -214,16 +237,16 @@ export const REPLY: Record<ReplyKey, string> = {
 };
 const TRAPS = ['“这点事，至于吗？”', '“你先别激动！听我说。”', '“要我说，你也有不对。”'];
 const FACE: Record<Personality, number> = { 强势型: 2, 算计型: -1, 委屈型: 0, 固执型: 0, 冲动型: 0, 和事佬: 2 };
-const shuffle = <T,>(a: T[]) => a.map(v => [Math.random(), v] as const).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+const shuffle = <T,>(g: Game, a: T[]) => a.map(v => [rand(g), v] as const).sort((x, y) => x[0] - y[0]).map(x => x[1]);
 
-function meetRound(c: CaseState, round: number, mood: number, history: string[]): Meeting {
+function meetRound(g: Game, c: CaseState, round: number, mood: number, history: string[]): Meeting {
   const d = CASE_MAP[c.id];
   const who: 0 | 1 = round === 0 ? 0 : round === 1 ? 1 : (c.emotion[0] >= c.emotion[1] ? 0 : 1);
   const p = d.parties[who];
   const line = round === 0 ? `“${p.claim}。今天必须给个说法！”`
     : round === 1 ? `“${p.claim}。凭什么都怪我？”`
     : c.clues.includes(`s${who}`) ? `（声音低下来）“其实……${p.secret}。”` : '“反正我的难处，没人在乎。”';
-  const opts = shuffle([...shuffle<ReplyKey>(['empathy', 'reason', 'account', 'face']).slice(0, 3), 'trap' as ReplyKey]);
+  const opts = shuffle(g, [...shuffle<ReplyKey>(g, ['empathy', 'reason', 'account', 'face']).slice(0, 3), 'trap' as ReplyKey]);
   return { round, who, line, opts, mood, history };
 }
 export const trapText = (m: Meeting) => TRAPS[m.round % TRAPS.length];
@@ -239,7 +262,7 @@ export function startMeeting(g0: Game, id: string): Game {
     say(g, `${d.parties[who].name}情绪太激动，一进门就拍桌子走了。先降温再约。`);
     useSlot(g); return g;
   }
-  c.meet = meetRound(c, 0, 0, []);
+  c.meet = meetRound(g, c, 0, 0, []);
   return g;
 }
 
@@ -269,7 +292,7 @@ export function reply(g0: Game, id: string, key: ReplyKey): Game {
     useSlot(g); return g;
   }
   const mood = m.mood + score;
-  if (m.round < 2) { c.meet = meetRound(c, m.round + 1, mood, history); return g; }
+  if (m.round < 2) { c.meet = meetRound(g, c, m.round + 1, mood, history); return g; }
   c.meet = undefined;
   if (Math.max(...c.emotion) > 80) {
     say(g, `面对面谈到最后，${d.parties[c.emotion[0] > c.emotion[1] ? 0 : 1].name}气还没消，不肯签字。`);
@@ -291,14 +314,15 @@ function doSign(g: Game, c: CaseState, bonus: number): Game {
     useSlot(g); return g;
   }
   c.signed = { day: g.day, dueDay: g.day + 3, clarity: a.clarity, feasibility: a.feasibility, fairness: a.fairness, margin: Math.min(a.sat[0] - a.need[0], a.sat[1] - a.need[1]) };
+  g.stats.fairSum += a.fairness; g.stats.fairN += 1;
   say(g, `双方在协议上签了字。三天后回访履行情况。`);
   useSlot(g);
   return g;
 }
 
-function closeCase(g: Game, c: CaseState, result: NonNullable<CaseState['result']>) {
+function closeCase(g: Game, c: CaseState, result: NonNullable<CaseState['result']>, note?: string) {
   const d = CASE_MAP[c.id];
-  c.closed = true; c.result = result;
+  c.closed = true; c.result = result; c.note = note ?? c.note;
   if (result === 'ok') {
     const bonus = SUBSIDY[d.diff]; g.funds += bonus; g.rep += 8 + d.diff * 4; g.stats.ok += 1;
     say(g, `「${d.title}」调解成功，以案定补 ¥${bonus}，口碑上升。`);
@@ -315,9 +339,9 @@ export function followUp(g0: Game, id: string): Game {
   if (!c.signed || c.closed || g.day < c.signed.dueDay) return g;
   g.stats.perfAll += 1;
   const p = clamp(0.4 + 0.3 * c.signed.clarity + 0.2 * c.signed.feasibility + 0.05 * Math.min(2, c.signed.margin) + (c.signed.confirmed ? 0.25 : 0), 0, 0.97);
-  if (Math.random() < p) { g.stats.perfOk += 1; say(g, `回访：双方都按协议履行了。`); closeCase(g, c, 'ok'); }
+  if (rand(g) < p) { g.stats.perfOk += 1; say(g, `回访：双方都按协议履行了。`); closeCase(g, c, 'ok', c.signed.confirmed ? '签约并司法确认，按时履行' : '签约后按时履行'); }
   else if (!c.signed.reneged) { c.signed.reneged = true; say(g, `回访：有一方口头答应却没做。需要再提醒一次（二次调解）。`); }
-  else { say(g, `回访：仍没有履行，建议当事人申请司法确认或起诉。`); closeCase(g, c, 'fail'); }
+  else { say(g, `回访：仍没有履行，建议当事人申请司法确认或起诉。`); closeCase(g, c, 'fail', '签了协议但没履行，条款可能不够清楚'); }
   useSlot(g);
   return g;
 }
@@ -325,17 +349,17 @@ export function followUp(g0: Game, id: string): Game {
 export function remind(g0: Game, id: string): Game {
   const g = clone(g0); const c = g.cases.find(x => x.id === id)!;
   if (!c.signed?.reneged || c.closed) return g;
-  if (Math.random() < (c.signed.confirmed ? 0.85 : 0.55)) { g.stats.perfOk += 1; say(g, '二次调解后，对方补上了该做的事。'); closeCase(g, c, 'ok'); }
-  else { say(g, '二次调解仍没谈拢，只能引导对方走司法程序。'); closeCase(g, c, 'fail'); }
+  if (rand(g) < (c.signed.confirmed ? 0.85 : 0.55)) { g.stats.perfOk += 1; say(g, '二次调解后，对方补上了该做的事。'); closeCase(g, c, 'ok', '反悔后二次调解挽回'); }
+  else { say(g, '二次调解仍没谈拢，只能引导对方走司法程序。'); closeCase(g, c, 'fail', '反悔后二次调解失败'); }
   useSlot(g);
   return g;
 }
 
-export function hire(g0: Game, who: 'zhou' | 'he'): Game {
+export function hire(g0: Game, who: 'zhou' | 'he' | 'chen'): Game {
   const g = clone(g0);
   if (g.staff[who]) return g;
   g.staff[who] = true;
-  say(g, who === 'zhou' ? '小周入职：说理讲法效果 +1，月补贴 ¥3,500。' : '何社工入职：共情拉家常效果 +1，月补贴 ¥3,200。');
+  say(g, who === 'zhou' ? '小周入职：说理讲法效果 +1，月补贴 ¥3,500。' : who === 'he' ? '何社工入职：共情拉家常效果 +1，月补贴 ¥3,200。' : '陈伯答应帮忙：每周最多出马 2 次，每次补贴 ¥150。');
   return g;
 }
 
@@ -350,7 +374,7 @@ export function monthly(g: Game) {
 }
 
 function finish(g: Game) {
-  for (const c of g.cases) if (!c.closed) { closeCase(g, c, c.signed ? 'ok' : 'timeout'); }
+  for (const c of g.cases) if (!c.closed) { closeCase(g, c, c.signed ? 'ok' : 'timeout', c.signed ? '年底前已签约，待回访' : c.opened ? '年底前没调完' : '一直没受理'); }
   const coef = monthly(g);
   const rate = g.stats.ok / Math.max(1, g.stats.accepted + g.stats.ignored);
   const perf = g.stats.perfOk / Math.max(1, g.stats.perfAll);
@@ -361,7 +385,14 @@ function finish(g: Game) {
 }
 
 export function save(g: Game) { try { localStorage.setItem('mediator-room-save-v2', JSON.stringify(g)); } catch { /* ignore */ } }
-export function load(): Game | null { try { const s = localStorage.getItem('mediator-room-save-v2'); return s ? JSON.parse(s) : null; } catch { return null; } }
+export function load(): Game | null {
+  try {
+    const s = localStorage.getItem('mediator-room-save-v2'); if (!s) return null;
+    const old = JSON.parse(s) as Partial<Game>; const base = newGame();
+    // 旧存档缺的新字段用默认值补上
+    return { ...base, ...old, tutorialSeen: true, staff: { ...base.staff, ...old.staff }, stats: { ...base.stats, ...old.stats }, chenWeek: old.chenWeek ?? base.chenWeek };
+  } catch { return null; }
+}
 export function clearSave() { try { localStorage.removeItem('mediator-room-save-v2'); } catch { /* ignore */ } }
 
 /** 司法确认：口碑 ≥50 解锁，不收费，提高履行率。 */
@@ -384,11 +415,11 @@ export function transfer(g0: Game, id: string, to: string | null): Game {
   if (to === null) {
     c.opened = true; c.engaged = true; g.stats.accepted += 1; g.rep = Math.max(0, g.rep - 8);
     say(g, `硬接下「${d.title}」想调解，结果越闹越大。${d.transfer.why}口碑 −8。`);
-    closeCase(g, c, 'fail');
+    closeCase(g, c, 'fail', '不属于调解范围却硬调');
   } else if (to === d.transfer.to) {
     g.funds += 100; g.rep += 3;
     say(g, `把「${d.title}」转给${to}，并陪当事人办了手续。转办补贴 ¥100，口碑 +3。`);
-    closeCase(g, c, 'transfer');
+    closeCase(g, c, 'transfer', `正确转给${to}`);
   } else {
     g.rep = Math.max(0, g.rep - 2);
     say(g, `${to}说这事不归他们管，当事人白跑一趟，口碑 −2。`);
@@ -437,4 +468,37 @@ export function nextHint(g: Game, c: CaseState): string {
   const no = [0, 1].filter(i => att[i].tone !== 'good').map(i => d.parties[i].name);
   if (no.length) return `${no.join('、')}还不满意。换条款，或再沟通加信任。`;
   return '双方都能接受了，开始面对面。三句话说好，就能签字。';
+}
+
+/** 陈伯：乡贤威望，每周最多 2 次，每次 ¥150。对强势型、固执型效果更好。 */
+export const CHEN_FEE = 150;
+export const week = (day: number) => Math.floor((day - 1) / 7);
+export function chenLeft(g: Game) { return g.chenWeek.week === week(g.day) ? 2 - g.chenWeek.n : 2; }
+export function askChen(g0: Game, id: string, who: 0 | 1): Game {
+  const g = clone(g0); const c = g.cases.find(x => x.id === id)!; const p = CASE_MAP[id].parties[who];
+  if (!g.staff.chen || chenLeft(g) <= 0 || c.closed || c.signed) return g;
+  if (g.chenWeek.week !== week(g.day)) g.chenWeek = { week: week(g.day), n: 0 };
+  g.chenWeek.n += 1; g.funds -= CHEN_FEE; c.engaged = true;
+  const strong = p.p === '强势型' || p.p === '固执型';
+  c.emotion[who] = clamp(c.emotion[who] - 20); c.trust[who] = clamp(c.trust[who] + (strong ? 30 : 20));
+  let extra = '';
+  if (c.trust[who] >= 40 && !c.clues.includes(`s${who}`)) { c.clues.push(`s${who}`); extra = `${p.name}私下对陈伯说了实话：${p.secret}。`; }
+  say(g, `请陈伯出面劝${p.name}（¥${CHEN_FEE}）。${strong ? '老街坊的面子，他得给。' : '他听进去了。'}${extra}`);
+  useSlot(g);
+  return g;
+}
+
+/** 时间自动流逝：不写日志，只走一个时段。 */
+export function tick(g0: Game): Game { const g = clone(g0); useSlot(g); return g; }
+
+export function closeTutorial(g0: Game): Game { return { ...g0, tutorialSeen: true }; }
+
+export interface Kpi { success: number; perf: number; satisfaction: number; coef: number; done: number }
+/** 文档 §7.1 的考核指标。 */
+export function kpi(g: Game): Kpi {
+  const done = g.stats.ok + g.stats.fail + g.stats.ignored;
+  const success = done ? g.stats.ok / done : 0;
+  const perf = g.stats.perfAll ? g.stats.perfOk / g.stats.perfAll : 0;
+  const satisfaction = g.stats.fairN ? g.stats.fairSum / g.stats.fairN : 0;
+  return { success, perf, satisfaction, coef: Math.round((0.7 + 0.6 * success) * 100) / 100, done };
 }
